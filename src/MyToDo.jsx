@@ -231,6 +231,7 @@ function Brand({ large }) {
      https://your-vercel-url.vercel.app
 ───────────────────────────────────────────────────── */
 
+// ⚠️  PASTE YOUR GOOGLE CLIENT ID BELOW — replace everything inside the quotes
 const GOOGLE_CLIENT_ID = "195039510711-m46q60mv16sib53tpl5pdam5tbnkh8nt.apps.googleusercontent.com";
 
 // Build the Google OAuth URL
@@ -290,15 +291,6 @@ function LoginScreen({ onUser }) {
   }, [onUser]);
 
   function handleSignIn() {
-    if (GOOGLE_CLIENT_ID.includes("195039510711-m46q60mv16sib53tpl5pdam5tbnkh8nt.apps.googleusercontent.com")) {
-      // No client ID set — use demo mode
-      setLoading(true);
-      setTimeout(() => {
-        onUser({ name:"Demo User", email:"demo@gmail.com", picture:"", sub:"demo-" + uid() });
-      }, 800);
-      return;
-    }
-    // Redirect to Google — most reliable approach
     window.location.href = buildGoogleAuthUrl();
   }
 
@@ -1062,3 +1054,4 @@ export default function MyToDo() {
     </div>
   );
 }
+
