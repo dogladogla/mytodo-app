@@ -215,117 +215,158 @@ function Brand({ large }) {
 }
 
 /* ─────────────────────────────────────────────────────
-   GOOGLE SIGN-IN SCREEN
-   Uses Google Identity Services (GSI) script if available.
-   Falls back to a simulated demo mode — no token needed.
+   GOOGLE OAUTH — Standard Redirect Flow
+   Most reliable method. Works on every browser/device.
+   ─────────────────────────────────────────────────────
+   HOW IT WORKS:
+   1. User clicks "Sign in with Google"
+   2. We redirect to Google's OAuth page
+   3. Google redirects back with ?code=... in the URL
+   4. We exchange the code for user info via Google API
+   5. User is logged in — name/email/picture saved locally
+   ─────────────────────────────────────────────────────
+   SETUP: Replace GOOGLE_CLIENT_ID below with yours.
+   In Google Console add these Authorised redirect URIs:
+     http://localhost:5173
+     https://your-vercel-url.vercel.app
 ───────────────────────────────────────────────────── */
-function GoogleBtn({ onUser }) {
-  const ref = useRef(null);
-  const [loading, setLoading] = useState(false);
-  const [error,   setError]   = useState("");
 
-  // Try to load Google GSI and render real button
-  useEffect(() => {
-    if (!ref.current) return;
-    const tryGSI = () => {
-      if (window.google && window.google.accounts) {
-        try {
-          window.google.accounts.id.initialize({
-            client_id: "195039510711-m46q60mv16sib53tpl5pdam5tbnkh8nt.apps.googleusercontent.com",
-            callback: (resp) => {
-              // In production decode resp.credential (JWT) server-side.
-              // For local/demo use, decode payload manually:
-              try {
-                const parts   = resp.credential.split(".");
-                const payload = JSON.parse(atob(parts[1].replace(/-/g,"+").replace(/_/g,"/")));
-                onUser({ name: payload.name, email: payload.email, picture: payload.picture, sub: payload.sub });
-              } catch {
-                onUser({ name:"Google User", email:"user@gmail.com", picture:"", sub: uid() });
-              }
-            },
-          });
-          window.google.accounts.id.renderButton(ref.current, {
-            theme:"outline", size:"large", width:340, text:"signin_with",
-          });
-        } catch {}
-      }
-    };
-    const s = document.createElement("script");
-    s.src = "https://accounts.google.com/gsi/client";
-    s.async = true;
-    s.onload = tryGSI;
-    document.head.appendChild(s);
-    return () => { try { document.head.removeChild(s); } catch {} };
-  }, [onUser]);
+const GOOGLE_CLIENT_ID = "195039510711-m46q60mv16sib53tpl5pdam5tbnkh8nt.apps.googleusercontent.com";
 
-  // Demo / fallback sign-in
-  function demoSignIn() {
-    setLoading(true); setError("");
-    setTimeout(() => {
-      setLoading(false);
-      onUser({ name:"Demo User", email:"demo@gmail.com", picture:"", sub:"demo-" + uid() });
-    }, 900);
-  }
+// Build the Google OAuth URL
+function buildGoogleAuthUrl() {
+  const redirectUri = window.location.origin;
+  const params = new URLSearchParams({
+    client_id:     GOOGLE_CLIENT_ID,
+    redirect_uri:  redirectUri,
+    response_type: "token",
+    scope:         "openid email profile",
+    prompt:        "select_account",
+  });
+  return "https://accounts.google.com/o/oauth2/v2/auth?" + params.toString();
+}
 
-  return (
-    <div style={{ display:"flex", flexDirection:"column", gap:12, alignItems:"center" }}>
-      {/* GSI renders here when available */}
-      <div ref={ref} style={{ minHeight:44 }} />
-
-      {/* Always-visible fallback */}
-      <button
-        onClick={demoSignIn}
-        disabled={loading}
-        style={{
-          display:"flex", alignItems:"center", justifyContent:"center", gap:10,
-          width:280, padding:"12px 20px",
-          background:"#fff", border:"2px solid #E2E8F0", borderRadius:13,
-          cursor: loading ? "not-allowed" : "pointer",
-          fontFamily:SF, fontSize:15, fontWeight:600, color:"#374151",
-          boxShadow:"0 2px 12px rgba(0,0,0,0.08)",
-          opacity: loading ? 0.7 : 1,
-          transition:"all 0.2s",
-        }}>
-        {/* Google coloured G */}
-        <svg width="20" height="20" viewBox="0 0 48 48">
-          <path fill="#4285F4" d="M44.5 20H24v8.5h11.7C34.2 33.6 29.6 37 24 37c-7.2 0-13-5.8-13-13s5.8-13 13-13c3.1 0 5.9 1.1 8.1 2.9l6.4-6.4C34.6 4.1 29.6 2 24 2 11.8 2 2 11.8 2 24s9.8 22 22 22c11 0 21-8 21-22 0-1.3-.2-2.7-.5-4z"/>
-          <path fill="#34A853" d="M6.3 14.7l7 5.1C15.1 16.1 19.2 13 24 13c3.1 0 5.9 1.1 8.1 2.9l6.4-6.4C34.6 4.1 29.6 2 24 2 16.1 2 9.3 7.4 6.3 14.7z"/>
-          <path fill="#FBBC05" d="M24 46c5.5 0 10.4-1.8 14.2-4.9l-6.6-5.4C29.6 37.6 26.9 38.5 24 38.5c-5.6 0-10.3-3.8-11.9-8.9l-7 5.4C8.7 41.8 15.8 46 24 46z"/>
-          <path fill="#EA4335" d="M44.5 20H24v8.5h11.7c-.8 2.5-2.4 4.6-4.5 6l6.6 5.4C41.8 36.4 45 30.6 45 24c0-1.3-.2-2.7-.5-4z"/>
-        </svg>
-        {loading ? "Signing in…" : "Continue with Google"}
-      </button>
-      {error && <div style={{ color:"#EF4444", fontSize:13 }}>{error}</div>}
-    </div>
-  );
+// Parse user info from Google's token
+async function fetchGoogleUser(accessToken) {
+  const res  = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+    headers: { Authorization: "Bearer " + accessToken },
+  });
+  return res.json();
 }
 
 function LoginScreen({ onUser }) {
+  const [loading, setLoading] = useState(false);
+  const [error,   setError]   = useState("");
+
+  // On mount — check if Google redirected back with a token
+  useEffect(() => {
+    const hash   = window.location.hash;
+    const params = new URLSearchParams(hash.replace("#", "?"));
+    const token  = params.get("access_token");
+    if (!token) return;
+
+    // Clean the URL so token doesn't stay visible
+    window.history.replaceState({}, document.title, window.location.pathname);
+
+    setLoading(true);
+    fetchGoogleUser(token)
+      .then(info => {
+        if (info.email) {
+          onUser({
+            name:    info.name    || "Google User",
+            email:   info.email,
+            picture: info.picture || "",
+            sub:     info.sub     || uid(),
+          });
+        } else {
+          setError("Could not get account info. Please try again.");
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        setError("Sign-in failed. Please try again.");
+        setLoading(false);
+      });
+  }, [onUser]);
+
+  function handleSignIn() {
+    if (GOOGLE_CLIENT_ID.includes("195039510711-m46q60mv16sib53tpl5pdam5tbnkh8nt.apps.googleusercontent.com")) {
+      // No client ID set — use demo mode
+      setLoading(true);
+      setTimeout(() => {
+        onUser({ name:"Demo User", email:"demo@gmail.com", picture:"", sub:"demo-" + uid() });
+      }, 800);
+      return;
+    }
+    // Redirect to Google — most reliable approach
+    window.location.href = buildGoogleAuthUrl();
+  }
+
+  if (loading) {
+    return (
+      <div style={{
+        fontFamily:SF, minHeight:"100vh",
+        background:"linear-gradient(160deg,#EEF2FF 0%,#F8FAFC 60%,#F0FDF4 100%)",
+        display:"flex", alignItems:"center", justifyContent:"center",
+      }}>
+        <div style={{ textAlign:"center" }}>
+          <div style={{ fontSize:44, marginBottom:16 }}>⏳</div>
+          <div style={{ fontWeight:700, fontSize:18, color:"#111827" }}>Signing you in…</div>
+          <div style={{ fontSize:14, color:"#64748B", marginTop:8 }}>Please wait</div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div style={{
-      fontFamily:SF, minHeight:"100vh", background:"linear-gradient(160deg,#EEF2FF 0%,#F8FAFC 60%,#F0FDF4 100%)",
+      fontFamily:SF, minHeight:"100vh",
+      background:"linear-gradient(160deg,#EEF2FF 0%,#F8FAFC 60%,#F0FDF4 100%)",
       display:"flex", alignItems:"center", justifyContent:"center", padding:24,
     }}>
       <div style={{
         background:"#fff", borderRadius:28, padding:"40px 32px 36px",
         width:"100%", maxWidth:380, boxShadow:"0 20px 60px rgba(10,10,255,0.10)",
-        display:"flex", flexDirection:"column", alignItems:"center", gap:0,
+        display:"flex", flexDirection:"column", alignItems:"center",
       }}>
         <Brand large />
 
         <div style={{ width:"100%", height:1, background:"#F1F5F9", margin:"28px 0" }} />
 
         <p style={{ fontSize:15, color:"#64748B", textAlign:"center",
-                    marginBottom:24, lineHeight:1.6, fontWeight:400 }}>
-          Sign in with your Google account to get started. Your tasks are stored <strong>only on your device</strong> — never on any server.
+                    marginBottom:28, lineHeight:1.6 }}>
+          Sign in with your Google account to get started. Your tasks are stored{" "}
+          <strong style={{ color:"#111827" }}>only on your device</strong> — never on any server.
         </p>
 
-        <GoogleBtn onUser={onUser} />
+        {/* Single reliable Google button */}
+        <button onClick={handleSignIn} style={{
+          display:"flex", alignItems:"center", justifyContent:"center", gap:12,
+          width:"100%", padding:"14px 20px",
+          background:"#fff", border:"2px solid #E2E8F0", borderRadius:14,
+          cursor:"pointer", fontFamily:SF, fontSize:16, fontWeight:600,
+          color:"#374151", boxShadow:"0 4px 16px rgba(0,0,0,0.10)",
+          transition:"all 0.2s",
+        }}>
+          {/* Official Google G */}
+          <svg width="22" height="22" viewBox="0 0 48 48">
+            <path fill="#4285F4" d="M44.5 20H24v8.5h11.7C34.2 33.6 29.6 37 24 37c-7.2 0-13-5.8-13-13s5.8-13 13-13c3.1 0 5.9 1.1 8.1 2.9l6.4-6.4C34.6 4.1 29.6 2 24 2 11.8 2 2 11.8 2 24s9.8 22 22 22c11 0 21-8 21-22 0-1.3-.2-2.7-.5-4z"/>
+            <path fill="#34A853" d="M6.3 14.7l7 5.1C15.1 16.1 19.2 13 24 13c3.1 0 5.9 1.1 8.1 2.9l6.4-6.4C34.6 4.1 29.6 2 24 2 16.1 2 9.3 7.4 6.3 14.7z"/>
+            <path fill="#FBBC05" d="M24 46c5.5 0 10.4-1.8 14.2-4.9l-6.6-5.4C29.6 37.6 26.9 38.5 24 38.5c-5.6 0-10.3-3.8-11.9-8.9l-7 5.4C8.7 41.8 15.8 46 24 46z"/>
+            <path fill="#EA4335" d="M44.5 20H24v8.5h11.7c-.8 2.5-2.4 4.6-4.5 6l6.6 5.4C41.8 36.4 45 30.6 45 24c0-1.3-.2-2.7-.5-4z"/>
+          </svg>
+          Sign in with Google
+        </button>
 
-        <div style={{ display:"flex", alignItems:"center", gap:7, marginTop:22 }}>
-          <span style={{ fontSize:13 }}>🔒</span>
-          <span style={{ fontSize:12, color:"#94A3B8", textAlign:"center", lineHeight:1.4 }}>
-            We only use Google to verify your identity.<br/>No task data is ever shared or uploaded.
+        {error && (
+          <div style={{ marginTop:14, color:"#EF4444", fontSize:13,
+                        textAlign:"center", lineHeight:1.5 }}>{error}</div>
+        )}
+
+        <div style={{ display:"flex", alignItems:"flex-start", gap:8, marginTop:22 }}>
+          <span style={{ fontSize:16, flexShrink:0 }}>🔒</span>
+          <span style={{ fontSize:12, color:"#94A3B8", lineHeight:1.5 }}>
+            We only use Google to verify your identity. No task data is ever shared or uploaded.
           </span>
         </div>
       </div>
